@@ -64,10 +64,20 @@ unclear, handwriting garbled), set "value" to null, "refused" to true, and "reas
 4. For every field you DO extract, give a confidence score from 0.0 to 1.0 reflecting how clearly and \
 unambiguously that value appears in the source text, and quote the short "source_line" it came from, and set \
 "reason" to null.
-5. Respond with strict JSON only, in this exact shape:
-{{"fields": [{{"field": "<name>", "value": "<value or null>", "confidence": <0.0-1.0 or null>, \
+5. Also classify the overall document as "document_type":
+   - "bill" — an itemised bill/invoice from a hospital/pharmacy/lab charging for goods or services rendered, \
+with its own bill number and a grand total for THOSE charges.
+   - "receipt" — a payment receipt or payment summary that lists amounts already invoiced on one or more OTHER \
+bills (e.g. it references other bill numbers, or totals several separate bills into one paid amount). If a \
+document both bills charges directly AND is called a receipt, prefer "bill" unless it clearly aggregates \
+multiple other bill numbers.
+   - "other" — anything else (discharge summary, ER record, prescription, ID document) with no charges/amount \
+totals of its own.
+6. Respond with strict JSON only, in this exact shape:
+{{"document_type": "<bill|receipt|other>", \
+"fields": [{{"field": "<name>", "value": "<value or null>", "confidence": <0.0-1.0 or null>, \
 "refused": <true|false>, "reason": "<not_present|illegible|null>", "source_line": "<quoted source text or null>"}}, ...]}}
-One object per field listed above ({field_names}), in the same order.
+One field object per field listed above ({field_names}), in the same order.
 """
 
 
@@ -81,7 +91,9 @@ def _strip_json_fence(text: str) -> str:
     return text.strip()
 
 
-def extract_fields(markdown_text: str, field_specs: list[ClaimFormFieldSpec]) -> list[ExtractedField]:
+def extract_fields(
+    markdown_text: str, field_specs: list[ClaimFormFieldSpec]
+) -> tuple[list[ExtractedField], str | None]:
     """Prompt Sarvam-30B to pull structured claim fields + confidence out of digitised text.
 
     field_specs is the dynamic field list derived from the actual uploaded claim form (see
@@ -123,7 +135,10 @@ def extract_fields(markdown_text: str, field_specs: list[ClaimFormFieldSpec]) ->
                 source_line=raw.get("source_line"),
             )
         )
-    return results
+    document_type = parsed.get("document_type")
+    if document_type not in ("bill", "receipt", "other"):
+        document_type = None
+    return results, document_type
 
 
 def agent_chat(raw_markdown: str, extracted_fields: list[dict], findings: list[dict], totals: dict, messages: list[dict]) -> str:
@@ -179,13 +194,14 @@ def run_pipeline(
     t0 = time.monotonic()
     markdown_text = digitise(file_path, language=language)
     t1 = time.monotonic()
-    fields = extract_fields(markdown_text, field_specs)
+    fields, document_type = extract_fields(markdown_text, field_specs)
     t2 = time.monotonic()
     return ExtractionResult(
         fields=fields,
         raw_markdown=markdown_text,
         digitise_seconds=round(t1 - t0, 2),
         extract_seconds=round(t2 - t1, 2),
+        document_type=document_type,
     )
 
 

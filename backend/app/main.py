@@ -12,7 +12,7 @@ from app.doc_text import extract_paginated_text
 from app.fill_claim_form import fill_claim_form
 from app.merge import merge_fields
 from app.policy_extractor import extract_policy_rules
-from app.rules_engine import run_audit
+from app.rules_engine import run_audit, sum_bill_total
 from app.sarvam_client import agent_chat, run_pipeline, run_pipeline_many
 from app.schema import (
     ROOM_RENT_FIELD,
@@ -143,6 +143,7 @@ async def audit(
 
         documents = []
         per_doc_fields = []
+        per_doc_typed = []
         for filename, result in zip(filenames, results):
             for f in result.fields:
                 f.source_document = filename
@@ -153,12 +154,31 @@ async def audit(
                     raw_markdown=result.raw_markdown,
                     digitise_seconds=result.digitise_seconds,
                     extract_seconds=result.extract_seconds,
+                    document_type=result.document_type,
                 )
             )
             per_doc_fields.append((filename, result.fields))
+            per_doc_typed.append((filename, result.fields, result.document_type))
 
         merged = merge_fields(per_doc_fields, field_specs)
-        findings, totals = run_audit(merged, policy, audit_aliases)
+
+        # bill_total is legitimately different per bill document (room bill, pharmacy
+        # bill, lab bill, ...) rather than one fact repeated across documents, so it's
+        # summed separately instead of taking merge_fields' single highest-confidence pick.
+        bill_key = audit_aliases.get("bill_total")
+        bill_total, bill_breakdown = sum_bill_total(per_doc_typed, audit_aliases)
+        if bill_key and bill_total is not None:
+            for f in merged:
+                if f.field == bill_key:
+                    f.value = str(bill_total)
+                    f.confidence = None
+                    f.refused = False
+                    f.status = "filled"
+                    f.source_document = ", ".join(b.document for b in bill_breakdown)
+                    f.source_line = "; ".join(f"{b.document}: ₹{b.amount}" for b in bill_breakdown)
+                    break
+
+        findings, totals = run_audit(merged, policy, audit_aliases, bill_total, bill_breakdown)
 
         return AuditResponse(
             documents=documents,

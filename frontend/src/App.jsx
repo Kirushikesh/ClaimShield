@@ -373,6 +373,28 @@ function money(v) {
   return `₹${v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function BillBreakdown({ breakdown, t }) {
+  const [open, setOpen] = useState(false);
+  if (!breakdown || breakdown.length < 2) return null;
+  return (
+    <div className="bill-breakdown">
+      <button type="button" className="raw-toggle" onClick={() => setOpen((v) => !v)}>
+        {open ? 'hide' : t('billBreakdownLabel').replace('{n}', breakdown.length)}
+      </button>
+      {open && (
+        <ul>
+          {breakdown.map((b) => (
+            <li key={b.document}>
+              <span>{b.document}</span>
+              <span>{money(b.amount)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function FindingsReport({ result, t }) {
   return (
     <div className="findings-report">
@@ -395,6 +417,7 @@ function FindingsReport({ result, t }) {
           <strong>{money(result.totals.deductible_amount)}</strong>
         </div>
       </div>
+      <BillBreakdown breakdown={result.totals.bill_breakdown} t={t} />
       <ul className="findings-list">
         {result.findings.map((f, i) => (
           <FindingRow key={i} finding={f} />

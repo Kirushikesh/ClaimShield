@@ -29,6 +29,7 @@ class ExtractionResult(BaseModel):
     raw_markdown: str
     digitise_seconds: float
     extract_seconds: float
+    document_type: str | None = None  # "bill" | "receipt" | "other"
 
 
 class DocumentResult(BaseModel):
@@ -37,6 +38,7 @@ class DocumentResult(BaseModel):
     raw_markdown: str
     digitise_seconds: float
     extract_seconds: float
+    document_type: str | None = None
 
 
 class Finding(BaseModel):
@@ -51,10 +53,16 @@ class Finding(BaseModel):
     source_line: str | None = None
 
 
+class BillContribution(BaseModel):
+    document: str
+    amount: float
+
+
 class AuditTotals(BaseModel):
     bill_total: float | None
     claimable_amount: float | None
     deductible_amount: float | None
+    bill_breakdown: list[BillContribution] | None = None
 
 
 class ChatMessage(BaseModel):
